@@ -3,14 +3,11 @@ from sqlmodel import Session, select
 from typing import List
 from contextlib import asynccontextmanager 
 
-from core.database import create_db_and_tables
-from routers.comments import comment_router
-from routers.users import user_router
-from routers.posts import post_router
-import sys, os
-
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
+from app.core.database import create_db_and_tables
+from app.routers.comments import comment_router
+from app.routers.users import user_router
+from app.routers.posts import post_router
+from app.routers.auth import auth_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,6 +22,7 @@ async def lifespan(app: FastAPI):
 # Create the FastAPI app object
 # And connect the new lifespan handler
 app = FastAPI(lifespan=lifespan)
-app.add_api_route(user_router)
-app.add_api_route(post_router)
-app.add_api_route(comment_router)
+app.include_router(auth_router)
+app.include_router(user_router)
+app.include_router(post_router)
+app.include_router(comment_router)

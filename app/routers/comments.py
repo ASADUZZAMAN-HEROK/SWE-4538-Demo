@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
-from schemas.comment import CommentCreate, CommentPublicWithUser, CommentPublic
-from core.database import get_session
-from models.post import Post 
-from models.user import User
-from models.comment import Comment
+from app.schemas.comment import CommentCreate, CommentPublicWithUser, CommentPublic
+from app.core.database import get_session
+from app.models.post import Post 
+from app.models.user import User
+from app.models.comment import Comment
 
 
 comment_router = APIRouter()

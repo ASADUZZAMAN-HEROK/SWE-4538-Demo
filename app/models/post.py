@@ -1,8 +1,7 @@
 from sqlmodel import Field, Relationship, SQLModel
 from typing import Optional, List
 
-from user import User
-from comment import Comment 
+from app.models.user import User
 
 class Post(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)

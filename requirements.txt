@@ -2,6 +2,6 @@ fastapi
 fastapi[standard]
 sqlmodel
 psycopg2-binary
-passlib[bcrypt]
+argon2-cffi
 python-jose[cryptography]
 fastapi-cors

@@ -2,9 +2,9 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import select, Session
 from typing import List
 
-from schemas.user import UserCreate, UserPublic
-from core.database import get_session
-from models.user import User 
+from app.schemas.user import UserCreate, UserPublic
+from app.core.database import get_session
+from app.models.user import User 
 
 
 

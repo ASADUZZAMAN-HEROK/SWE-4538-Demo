@@ -2,31 +2,32 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import select, Session
 from typing import List
 
-from schemas.post import PostCreate, PostPublic, PostPublicWithComments, PostPublicWithOwner
-from schemas.comment import CommentCreate, CommentPublicWithUser, CommentPublic
-from core.database import get_session
-from models.post import Post 
-from models.user import User
-from models.comment import Comment
+from app.schemas.post import PostCreate, PostPublic, PostPublicWithComments, PostPublicWithOwner
+from app.schemas.comment import CommentCreate, CommentPublicWithUser, CommentPublic
+from app.core.database import get_session
+from app.core.auth import get_current_user
+from app.models.post import Post 
+from app.models.user import User
+from app.models.comment import Comment
+
 
 
 post_router = APIRouter()
 
 
 @post_router.post("/posts/", response_model=PostPublic)
-def create_post(post: PostCreate, session: Session = Depends(get_session)):
+def create_post(post: PostCreate, session: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
     """Creates a new post."""
-    # Check if the owner (user) exists
-    user = session.get(User, post.owner_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-        
-    db_post = Post.model_validate(post)
-    
-    session.add(db_post)
+    new_post = Post(
+        title=post.title,
+        content=post.content,
+        owner_id=current_user.id
+    )    
+
+    session.add(new_post)
     session.commit()
-    session.refresh(db_post)
-    return db_post
+    session.refresh(new_post)
+    return new_post
 
 @post_router.get("/posts/", response_model=List[PostPublicWithOwner])
 def read_posts(session: Session = Depends(get_session)):
@@ -48,16 +49,14 @@ def update_post(post_id: int, post_update: PostCreate, session: Session = Depend
     db_post = session.get(Post, post_id)
     if not db_post:
         raise HTTPException(status_code=404, detail="Post not found")
-    
-    # Check if the new owner exists
+
     user = session.get(User, post_update.owner_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    # Get the data from the request
+
     update_data = post_update.model_dump(exclude_unset=True)
-    
-    # Update the model
+
     db_post.sqlmodel_update(update_data)
     
     session.add(db_post)

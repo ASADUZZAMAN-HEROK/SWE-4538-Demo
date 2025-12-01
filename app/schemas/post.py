@@ -2,8 +2,8 @@ from typing import List
 from sqlmodel import SQLModel
 
 
-from user import UserPublic
-from comment import CommentPublic
+from app.schemas.user import UserPublic
+from app.schemas.comment import CommentPublic
 
 
 class PostBase(SQLModel):

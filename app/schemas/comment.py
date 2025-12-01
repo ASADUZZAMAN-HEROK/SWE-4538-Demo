@@ -1,6 +1,6 @@
 from sqlmodel import SQLModel
 
-from user import UserPublic
+from app.schemas.user import UserPublic
 
 class CommentBase(SQLModel):
     body: str
