@@ -3,7 +3,9 @@ from sqlmodel import Session, select
 from typing import List
 from contextlib import asynccontextmanager 
 
+
 from app.core.database import create_db_and_tables
+from app.core.middleware import add_all_middleware
 from app.routers.comments import comment_router
 from app.routers.users import user_router
 from app.routers.posts import post_router
@@ -19,9 +21,10 @@ async def lifespan(app: FastAPI):
     print("App is shutting down...")
     
 
-# Create the FastAPI app object
+
 # And connect the new lifespan handler
 app = FastAPI(lifespan=lifespan)
+add_all_middleware(app)
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(post_router)

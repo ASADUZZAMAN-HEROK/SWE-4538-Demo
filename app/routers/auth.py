@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import Session, select
 
 from app.schemas.user import UserPublic, UserCreate, Token
 from app.core.database import get_session
 from app.models.user import User
-from app.core.auth import hash_password, verify_password, create_access_token
+from app.core.auth import hash_password, verify_password, create_access_token, validate_google_token
 
 auth_router = APIRouter()
 
@@ -30,3 +30,30 @@ def login_user(user_data:UserCreate, session: Session = Depends(get_session)):
     access_token = create_access_token(data = {'sub':user.email})
 
     return Token(access_token=access_token,token_type='bearer')
+
+
+@auth_router.get("/auth/google/callback", tags=["Auth"])
+async def google_callback(code: str = Query(...), session: Session = Depends(get_session)):
+    """
+    Handles the Google OAuth 2.0 redirect, authenticates the user, and returns a JWT[cite: 22].
+    """
+    try:
+        user_email = await validate_google_token(code)
+    except HTTPException as e:
+        raise e
+    
+    user = session.exec(select(User).where(User.email == user_email)).first()
+    
+    if not user:
+        new_user = User(
+            email=user_email,
+            password_hash="google_auth_random", 
+        )
+        session.add(new_user)
+        session.commit()
+        session.refresh(new_user)
+        user = new_user
+
+    jwt_token = create_access_token(data = {'sub':user.email})
+    
+    return Token(access_token=jwt_token,token_type='bearer')
