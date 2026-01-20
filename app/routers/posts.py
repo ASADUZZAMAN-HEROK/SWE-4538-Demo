@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 from sqlmodel import select, Session
 from typing import List
 
@@ -6,9 +7,12 @@ from app.schemas.post import PostCreate, PostPublic, PostPublicWithComments, Pos
 from app.schemas.comment import CommentCreate, CommentPublicWithUser, CommentPublic
 from app.core.database import get_session
 from app.core.auth import get_current_user
+from app.core.realtimecom import notifier, event_generator, manager
 from app.models.post import Post 
 from app.models.user import User
 from app.models.comment import Comment
+import json
+
 
 
 
@@ -16,7 +20,7 @@ post_router = APIRouter()
 
 
 @post_router.post("/posts/", response_model=PostPublic)
-def create_post(post: PostCreate, session: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
+async def create_post(post: PostCreate, session: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
     """Creates a new post."""
     new_post = Post(
         title=post.title,
@@ -27,6 +31,8 @@ def create_post(post: PostCreate, session: Session = Depends(get_session), curre
     session.add(new_post)
     session.commit()
     session.refresh(new_post)
+    await notifier.notify_all(new_post.title)
+    print("Notified post")
     return new_post
 
 @post_router.get("/posts/", response_model=List[PostPublicWithOwner])
@@ -77,8 +83,7 @@ def delete_post(post_id: int, session: Session = Depends(get_session)):
 
 
 @post_router.post("/posts/{post_id}/comments/", response_model=CommentPublic)
-def create_comment(post_id: int, comment: CommentCreate, session: Session = Depends(get_session)):
-    """Creates a new comment on a specific post."""
+async def create_comment(post_id: int, comment: CommentCreate, session: Session = Depends(get_session)):
     post = session.get(Post, post_id)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
@@ -88,10 +93,21 @@ def create_comment(post_id: int, comment: CommentCreate, session: Session = Depe
         raise HTTPException(status_code=404, detail="User not found")
         
     db_comment = Comment.model_validate(comment, update={"post_id": post_id})
-    
     session.add(db_comment)
     session.commit()
     session.refresh(db_comment)
+    
+
+    new_comment_data = {
+        "type": "comment", # Crucial for the JS switch statement
+        "body": db_comment.body,
+        "author": user.id # Use the actual username from the DB
+    }
+    
+    try:
+        await manager.broadcast_to_post(post_id, new_comment_data)
+    except Exception as e:
+        print(f"Broadcast failed: {e}")
     return db_comment
 
 @post_router.get("/posts/{post_id}/comments/", response_model=List[CommentPublicWithUser])
@@ -102,3 +118,41 @@ def read_comments_for_post(post_id: int, session: Session = Depends(get_session)
         raise HTTPException(status_code=404, detail="Post not found")
     
     return post.comments
+
+
+@post_router.get("/posts/{post_id}/comment-count/")
+def read_comments_for_post(post_id: int, session: Session = Depends(get_session)):
+    """Returns all comments for a specific post."""
+    post = session.get(Post, post_id)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    
+    return {'post_id': post_id, 'comment_count': len(post.comments)} 
+
+@post_router.get("/stream/new-posts")#, response_model=PostPublic)
+async def stream_new_posts(request:Request):
+    msg_queue = await notifier.subscribe()
+    data = event_generator(request, msg_queue)
+    print("------------------------------------------------------------------------ Fetched data")
+    return StreamingResponse(data, media_type='text/event-stream')
+
+@post_router.websocket("/ws/posts/{post_id}")
+async def websocket_endpoint(websocket: WebSocket, post_id: int):
+    # For Task 4, you would verify the token here first
+    await manager.connect(websocket, post_id)
+    
+    try:
+        while True:
+            # Receive the JSON string from the client
+            data = await websocket.receive_text()
+            message_data = json.loads(data)
+
+            # Check if it's a typing event
+            if message_data.get("type") == "typing":
+                # In a real app, get the username from the JWT (Task 4)
+                await manager.broadcast_to_post(
+                    post_id, 
+                    {"type": "typing", "user": "Someone"}, 
+                )
+    except WebSocketDisconnect:
+        manager.disconnect(websocket, post_id)
