@@ -10,6 +10,7 @@ from app.routers.comments import comment_router
 from app.routers.users import user_router
 from app.routers.posts import post_router
 from app.routers.auth import auth_router
+import os
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,6 +26,12 @@ async def lifespan(app: FastAPI):
 # And connect the new lifespan handler
 app = FastAPI(lifespan=lifespan)
 add_all_middleware(app)
+@app.get("/")
+def read_root():
+    return {
+        "message": "Home API",
+        "process_id": os.getpid()  # This will differ for every terminal tab
+    }
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(post_router)

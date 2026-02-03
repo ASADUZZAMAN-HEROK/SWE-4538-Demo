@@ -8,6 +8,7 @@ from app.schemas.comment import CommentCreate, CommentPublicWithUser, CommentPub
 from app.core.database import get_session
 from app.core.auth import get_current_user
 from app.core.realtimecom import notifier, event_generator, manager
+from app.core.cache import redis_client
 from app.models.post import Post 
 from app.models.user import User
 from app.models.comment import Comment
@@ -44,10 +45,24 @@ def read_posts(session: Session = Depends(get_session)):
 @post_router.get("/posts/{post_id}", response_model=PostPublicWithComments)
 def read_post(post_id: int, session: Session = Depends(get_session)):
     """Returns a single post by its ID, including its owner and comments."""
+    cache_key = f"posts:{post_id}"
+    
+    cache_data = redis_client.get(cache_key)
+    if cache_data:
+        print("⚡ Cache HIT! Returning data from Redis.")
+        return PostPublicWithComments.model_validate_json(cache_data)
+    
+    print("🐢 Cache MISS. Querying Database...")
     post = session.get(Post, post_id)
+    post_response = PostPublicWithComments.model_validate(post)
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
-    return post
+    redis_client.setex(
+        name=cache_key,
+        time=300,
+        value=post_response.model_dump_json()
+    )
+    return post_response
 
 @post_router.put("/posts/{post_id}", response_model=PostPublic)
 def update_post(post_id: int, post_update: PostCreate, session: Session = Depends(get_session)):
