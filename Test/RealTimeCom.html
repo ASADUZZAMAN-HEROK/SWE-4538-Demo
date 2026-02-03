@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bloggr Real-Time Dashboard</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px; }
+        .box { background: white; border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: flex; flex-direction: column; }
+        h3 { margin-top: 0; color: #1c1e21; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        .log { background: #1e1e1e; color: #00ff00; height: 200px; overflow-y: auto; font-family: monospace; font-size: 13px; padding: 10px; border-radius: 6px; margin-top: 10px; }
+        .comment-item { background: #f9f9f9; border-left: 4px solid #007bff; padding: 8px; margin-bottom: 8px; color: #333; }
+        input, button { padding: 10px; margin: 5px 0; border: 1px solid #ddd; border-radius: 6px; }
+        button { background-color: #007bff; color: white; border: none; cursor: pointer; font-weight: bold; }
+        button:hover { background-color: #0056b3; }
+        .typing { color: #65676b; font-style: italic; height: 20px; font-size: 14px; margin-top: 5px; }
+        .toast-area { grid-column: span 2; background: #e7f3ff; border: 1px solid #007bff; padding: 10px; border-radius: 8px; color: #0056b3; font-weight: bold; text-align: center; display: none;}
+    </style>
+</head>
+<body>
+
+    <div id="toast" class="toast-area"></div>
+
+    <div class="box">
+        <h3>Task 1: Comment Count (Polling)</h3>
+        <label>Monitor Post ID:</label>
+        <input type="number" id="pollId" value="1">
+        <p>Current Count: <strong id="count">0</strong></p>
+        <div id="pollLog" class="log"></div>
+    </div>
+
+    <div class="box">
+        <h3>Task 2: Global Post Feed (SSE)</h3>
+        <p>Listening for new posts globally...</p>
+        <div id="sseLog" class="log"></div>
+    </div>
+
+    <div class="box" style="grid-column: span 2;">
+        <h3>Task 3 & 4: Live Discussion (WebSockets)</h3>
+        <div style="display: flex; gap: 10px;">
+            <input type="text" id="token" placeholder="Paste JWT Token here" style="flex: 2;">
+            <input type="number" id="postId" value="1" placeholder="Post ID" style="flex: 0.5;">
+            <button onclick="connectWS()">Connect to Post</button>
+        </div>
+        
+        <div id="typingIndicator" class="typing"></div>
+        
+        <div id="wsLog" class="log" style="height: 300px; background: #fff; color: #333; border: 1px solid #ddd;">
+            <div style="color: #999; text-align: center; margin-top: 20px;">No messages yet. Connect to start...</div>
+        </div>
+
+        <input type="text" id="chatMsg" placeholder="Type a comment to trigger typing indicator..." oninput="sendTyping()">
+    </div>
+
+    <script>
+        // --- Task 1: Short Polling ---
+        // Every 3 seconds, ask the server for the comment count
+        setInterval(async () => {
+            const id = document.getElementById('pollId').value;
+            const log = document.getElementById('pollLog');
+            try {
+                const res = await fetch(`http://localhost:8000/posts/${id}/comment-count/`);
+                const data = await res.json();
+                document.getElementById('count').innerText = data.comment_count;
+                log.innerHTML = `<div>[${new Date().toLocaleTimeString()}] HTTP GET Sent. Count: ${data.comment_count}</div>` + log.innerHTML;
+            } catch (e) { 
+                log.innerHTML = `<div style="color:red">Polling Error. Is server running?</div>` + log.innerHTML; 
+            }
+        }, 3000);
+
+        // --- Task 2: SSE (Server-Sent Events) ---
+        const sse = new EventSource("http://localhost:8000/stream/new-posts");
+        
+        sse.onmessage = (ev) => {
+            const data = JSON.parse(ev.data);
+            const log = document.getElementById('sseLog');
+            const toast = document.getElementById('toast');
+
+            // Update Log
+            log.innerHTML = `<div>[${new Date().toLocaleTimeString()}] New Post: ${data.title}</div>` + log.innerHTML;
+
+            // Show Toast Notification
+            toast.innerText = `📢 NEW POST PUBLISHED: ${data.title}`;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 5000);
+        };
+
+        // --- Task 3 & 4: WebSockets ---
+        let socket;
+        let typingTimeout;
+
+        function connectWS() {
+            const id = document.getElementById('postId').value;
+            const token = document.getElementById('token').value;
+            const wsLog = document.getElementById('wsLog');
+
+            // Close existing connection if any
+            if (socket) socket.close();
+
+            // TASK 4: Passing JWT in Query Params
+            socket = new WebSocket(`ws://localhost:8000/ws/posts/${id}?token=${token}`);
+
+            socket.onopen = () => {
+                wsLog.innerHTML = `<div style="color:blue">Successfully joined Post ${id} room.</div>`;
+            };
+
+            socket.onmessage = (ev) => {
+                const data = JSON.parse(ev.data);
+
+                // Stretch Goal: Typing Indicator
+                if (data.type === 'typing') {
+                    document.getElementById('typingIndicator').innerText = `${data.user} is typing...`;
+                    clearTimeout(typingTimeout);
+                    typingTimeout = setTimeout(() => {
+                        document.getElementById('typingIndicator').innerText = '';
+                    }, 2000);
+                } 
+                // Task 3: New Comment Broadcast
+                else if (data.type === 'comment') {
+                    const commentEl = document.createElement('div');
+                    commentEl.className = 'comment-item';
+                    commentEl.innerHTML = `<strong>${data.author}:</strong> ${data.body}`;
+                    wsLog.prepend(commentEl);
+                }
+            };
+
+            socket.onclose = (e) => {
+                if (e.code === 1008) {
+                    alert("Authentication Failed (Task 4): Invalid Token");
+                }
+                wsLog.innerHTML += `<div style="color:red">Disconnected from server.</div>`;
+            };
+        }
+
+        // Stretch Goal: Send Typing Notification
+        function sendTyping() {
+            if (socket && socket.readyState === WebSocket.OPEN) {
+                socket.send(JSON.stringify({ type: 'typing' }));
+            }
+        }
+    </script>
+</body>
+</html>
